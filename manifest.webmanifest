@@ -1,0 +1,1 @@
+{"background_color": "#eef6fd", "display": "standalone", "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}], "name": "재고관리 프로그램", "scope": ".", "short_name": "재고관리", "start_url": ".", "theme_color": "#1e9bf0"}

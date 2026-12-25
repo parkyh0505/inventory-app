@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1e9bf0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="재고관리">
+<title>재고관리 프로그램</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif;background:#eef6fd;color:#123}
+header{background:#1e9bf0;color:#fff;padding:14px 16px;position:sticky;top:0;z-index:5}
+header h1{margin:0;font-size:22px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px;background:#fff;position:sticky;top:56px;z-index:4;box-shadow:0 1px 4px #0002}
+input,select,button{font-size:17px;padding:10px;border:1px solid #bcd;border-radius:10px;background:#fff}
+button{cursor:pointer}
+.primary{background:#1e9bf0;color:#fff;border-color:#1e9bf0;font-weight:700}
+#search{flex:1;min-width:140px}
+#list{padding:10px 12px 120px}
+.item{background:#fff;border-radius:12px;padding:12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:10px;box-shadow:0 1px 3px #0001}
+.item .name{font-size:21px;font-weight:800;word-break:break-all}
+.item .expr{color:#456;font-size:14px;margin-top:3px;word-break:break-all}
+.item .total{font-size:20px;font-weight:800;white-space:nowrap}
+.check{font-size:13px;color:#0a7d33;font-weight:700}
+#totalBar{position:fixed;bottom:0;left:0;right:0;background:#123;color:#fff;padding:14px 16px;font-size:19px;font-weight:800;display:flex;justify-content:space-between}
+#editor{position:fixed;inset:auto 0 0 0;background:#fff;border-radius:18px 18px 0 0;box-shadow:0 -4px 24px #0004;padding:16px;z-index:10;display:none;max-height:92vh;overflow:auto}
+#editor h2{margin:0 0 4px;font-size:26px;word-break:break-all}
+#exprView{font-size:20px;background:#eef6fd;border-radius:10px;padding:12px;min-height:52px;word-break:break-all}
+.units{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
+.units button{padding:16px 4px;font-size:19px;font-weight:800;background:#dff2ff}
+.units small{display:block;font-size:13px;color:#456;font-weight:400}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.pad button{padding:16px;font-size:22px;font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.row button{flex:1;padding:13px 6px;font-weight:700}
+table{width:100%;border-collapse:collapse;background:#fff}
+th,td{border:1px solid #ccd;padding:8px;font-size:15px}
+#printView{display:none;padding:16px}
+@media print{body>*{display:none!important}#printView{display:block!important}}
+</style>
+</head>
+<body>
+<header><h1>재고관리 프로그램</h1></header>
+<div class="bar">
+  <input type="month" id="month">
+  <input id="search" type="search" placeholder="품목 검색">
+</div>
+<div class="bar" style="top:118px">
+  <button class="primary" onclick="savePDF()">⬇ PDF 저장</button>
+  <button onclick="emailPDF()">✉ PDF 이메일 보내기</button>
+  <button onclick="exportCSV()">CSV</button>
+  <button onclick="copyPrev()">이전 달 복사</button>
+  <button onclick="addItem()">품목 추가</button>
+  <button onclick="resetMonth()">전체 초기화</button>
+</div>
+<div id="list"></div>
+<div id="totalBar"><span id="monthLabel"></span><span id="grandTotal"></span></div>
+
+<div id="editor">
+  <h2 id="edName"></h2>
+  <div id="exprView"></div>
+  <div class="units" id="units"></div>
+  <div class="row">
+    <button onclick="extraMode()">추가수량 +숫자</button>
+    <button onclick="undoAdd()">마지막 추가 취소</button>
+    <button id="checkBtn" onclick="toggleCheck()"></button>
+  </div>
+  <div class="pad" id="pad"></div>
+  <div class="row">
+    <button class="primary" onclick="closeEditor()">저장하고 닫기</button>
+    <button onclick="clearExpr()">수량 지우기</button>
+  </div>
+</div>
+<div id="printView"></div>
+
+<script>
+const SEED_ITEMS=[["3C-10",""],["1896-15",""],["14-25",""],["PO-45",""],["MQ808-1",""],["BMS-17",""],["ZO-58",""],["1421-101",""],["","흑6"],["3130-2",""],["219-14",""],["2522",""],["","백색 114"],["","쥐색"],["4W-30",""],["","백색목무늬"],["27A-12",""],["26A-13",""],["3633",""],["WH56",""],["11A-80",""],["","소프스톤 진 그레이"],["35C-10",""],["14C-11",""],["8303-11",""],["034M",""],["1117-4A",""],["185-2",""],["","스페이스"],["6834",""],["","흑색 26"],["12W-52",""],["2496",""],["20A-24",""],["7112-105",""],["","클래식오크"],["2006",""],["TL-44",""],["","패브릭문스톤"],["","보르떼"],["","유백색"],["","소프스톤크림"],["","백색"],["","카페트화이트"],["5077-19",""],["330-12",""],["808-11",""],["6160-108",""],["","라인크림"],["","자작"],["0910",""],["5169-10",""],["78-2",""],["TY 502-64",""],["TY6W2",""],["26A-15",""],["","문스톤그레이"],["","그레이지위브"],["401-37",""],["","티그208"],["US201",""],["TY349",""]];
+const SEED_NOV=[["300",1],["200+270+300",1],["300",1],["300+300",0],["300×3",1],["800",1],["300×6",1],["400+300",1],["400×3+300",1],["300+300",1],["300×5",0],["400",1],["400",0],["400×5+200",1],["300×5+320",1],["400×8+330",0],["300+300",1],["300×5+230",0],["400×6",0],["400",0],["300×7+350×2+390",0],["300+300",0],["300×6",0],["300×4",1],["210+300",0],["330+300",0],["300",1],["330+300×4",0],["400",0],["300+300+200",0],["400+200",0],["300×6+170",1],["400+400+300+400",1],["340+390+200+300×3",0],["230",0],["300×3+260+280",1],["280+300",1],["470+450+480×3",1],["300×15+400",0],["300×61+350×3+240×4+400×2+380",0],["400×4",0],["300×14+400",0],["400×6",0],["300×9+280",0],["300×2+340×2+320",0],["350+300+300",1],["300×5+310",0],["300×6+309",0],["",0],["350+340+300×3",0],["",0],["390+300×7",0],["400",1],["350",0],["250+250+240",1],["300×20+310+320+290",0],["400+400",0],["220",0],["400+400",0],["350",0],["350+400",0],["350×4",0]];
+let db;
+try{db=JSON.parse(localStorage.getItem("inventory-db"))}catch(e){}
+if(!db||!db.items){
+  db={items:SEED_ITEMS.map((a,i)=>({id:i+1,code:a[0],name:a[1]})),months:{"2026-11":{}}};
+  SEED_NOV.forEach((a,i)=>{db.months["2026-11"][i+1]={expression:a[0],checked:!!a[1]}});
+  save();
+}
+function save(){localStorage.setItem("inventory-db",JSON.stringify(db))}
+const $=id=>document.getElementById(id);
+let month=new Date().toISOString().slice(0,7);
+if(!db.months[month]) month=Object.keys(db.months).sort().pop()||month;
+$("month").value=month;
+let editing=null,lastAdd=null,extra=false,extraBuf="";
+function entry(id){db.months[month]=db.months[month]||{};return db.months[month][id]=db.months[month][id]||{expression:"",checked:false}}
+function calc(expr){
+  if(!expr)return null;
+  let s=expr.replace(/×/g,"*").replace(/[^0-9+*]/g,"");
+  if(!s||/[+*]$/.test(s))return null;
+  try{const v=Function("return "+s)();return isFinite(v)?v:null}catch(e){return null}
+}
+function label(it){return (it.name||it.code||"").toUpperCase()}
+function render(){
+  month=$("month").value;
+  const q=$("search").value.trim().toUpperCase();
+  let grand=0,html="";
+  db.items.forEach((it,i)=>{
+    const e=(db.months[month]||{})[it.id]||{expression:"",checked:false};
+    const t=calc(e.expression); if(t)grand+=t;
+    if(q&&!(label(it).includes(q)||(it.code||"").toUpperCase().includes(q)))return;
+    html+=`<div class="item" onclick="openEditor(${it.id})"><div><div class="name">${i+1}. ${label(it)}</div><div class="expr">${e.expression||"미입력"} ${e.checked?'<span class="check">동일 ✓</span>':""}</div></div><div class="total">${t==null?"-":t.toLocaleString()+"m"}</div></div>`;
+  });
+  $("list").innerHTML=html||"<p>검색 결과가 없습니다.</p>";
+  $("monthLabel").textContent=month+" 합계";
+  $("grandTotal").textContent=grand.toLocaleString()+"m";
+}
+$("month").onchange=render;$("search").oninput=render;
+function openEditor(id){
+  editing=id;lastAdd=null;extra=false;extraBuf="";
+  const it=db.items.find(x=>x.id===id);
+  $("edName").textContent=label(it);
+  $("editor").style.display="block";renderEditor();
+}
+function renderEditor(){
+  const e=entry(editing);
+  $("exprView").textContent=(e.expression||"수량 없음")+(extra?"  +"+extraBuf:"")+"  =  "+(calc(e.expression)==null?"-":calc(e.expression).toLocaleString()+"m");
+  $("units").innerHTML=[250,300,350,400].map(u=>{
+    const m=e.expression.match(new RegExp("(^|\\\\+)"+u+"(×(\\\\d+))?(?=\\\\+|$)"));
+    const c=m?(m[3]?+m[3]:1):0;
+    return `<button onclick="addUnit(${u})">+${u}<small>${u}×${c}</small></button>`;
+  }).join("");
+  $("checkBtn").textContent=e.checked?"동일 ✓ (해제)":"동일 체크";
+}
+function appendTerm(term){
+  const e=entry(editing);
+  lastAdd=e.expression;
+  e.expression=e.expression?e.expression+"+"+term:term;
+  save();renderEditor();render();
+}
+function addUnit(u){
+  const e=entry(editing);
+  const re=new RegExp("(^|\\+)"+u+"(×(\\d+))?(?=\\+|$)");
+  const m=e.expression.match(re);
+  lastAdd=e.expression;
+  if(m){const c=(m[3]?+m[3]:1)+1;e.expression=e.expression.replace(re,(m[1]||"")+u+"×"+c)}
+  else e.expression=e.expression?e.expression+"+"+u:String(u);
+  save();renderEditor();render();
+}
+function extraMode(){extra=true;extraBuf="";renderEditor()}
+function undoAdd(){if(lastAdd!=null){entry(editing).expression=lastAdd;lastAdd=null;save();renderEditor();render()}}
+function toggleCheck(){const e=entry(editing);e.checked=!e.checked;save();renderEditor();render()}
+function clearExpr(){lastAdd=entry(editing).expression;entry(editing).expression="";save();renderEditor();render()}
+function closeEditor(){$("editor").style.display="none";render()}
+$("pad").innerHTML=[1,2,3,4,5,6,7,8,9,"+",0,"×","⌫","확인"].map(k=>`<button onclick="padKey('${k}')">${k}</button>`).join("");
+function padKey(k){
+  const e=entry(editing);
+  if(extra){
+    if(k==="확인"){if(extraBuf)appendTerm(extraBuf);extra=false;extraBuf="";renderEditor();return}
+    if(k==="⌫")extraBuf=extraBuf.slice(0,-1);
+    else if(/[0-9]/.test(k))extraBuf+=k;
+    renderEditor();return;
+  }
+  if(k==="확인"){closeEditor();return}
+  if(k==="⌫")e.expression=e.expression.slice(0,-1);
+  else e.expression+=k;
+  save();renderEditor();render();
+}
+function resetMonth(){
+  if(!confirm(month+" 전체 수량을 초기화할까요?"))return;
+  db.months[month]={};save();render();
+}
+function copyPrev(){
+  const d=new Date(month+"-01");d.setMonth(d.getMonth()-1);
+  const prev=d.toISOString().slice(0,7);
+  if(!db.months[prev]){alert("이전 달 기록이 없습니다.");return}
+  db.months[month]=db.months[month]||{};
+  Object.entries(db.months[prev]).forEach(([id,e])=>{
+    if(!db.months[month][id]||!db.months[month][id].expression)db.months[month][id]={...e};
+  });
+  save();render();
+}
+function addItem(){
+  const name=prompt("새 품목 코드 또는 이름");
+  if(!name)return;
+  const id=Math.max(...db.items.map(x=>x.id))+1;
+  db.items.push({id,code:name.toUpperCase(),name:""});save();render();
+}
+function rows(){
+  return db.items.map((it,i)=>{
+    const e=(db.months[month]||{})[it.id]||{expression:"",checked:false};
+    return{no:i+1,name:label(it),expression:e.expression,total:calc(e.expression),checked:e.checked};
+  });
+}
+function exportCSV(){
+  const csv="﻿번호,품목,수량식,합계(m),동일\n"+rows().map(r=>[r.no,r.name,r.expression,r.total??"",r.checked?"동일":""].join(",")).join("\n");
+  download(new Blob([csv],{type:"text/csv"}),month+"-재고관리표.csv");
+}
+function download(blob,name){
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
+function printHTML(){
+  const r=rows(),grand=r.reduce((s,x)=>s+(x.total||0),0);
+  return `<h2>${month} 재고관리표</h2><table><tr><th>번호</th><th>품목</th><th>수량식</th><th>합계(m)</th><th>동일</th></tr>`+
+    r.map(x=>`<tr><td>${x.no}</td><td>${x.name}</td><td>${x.expression}</td><td>${x.total==null?"":x.total.toLocaleString()}</td><td>${x.checked?"동일":""}</td></tr>`).join("")+
+    `<tr><th colspan="3">합계</th><th>${grand.toLocaleString()}m</th><th></th></tr></table>`;
+}
+async function makePDFBlob(){
+  const el=document.createElement("div");
+  el.style.cssText="position:fixed;left:-9999px;top:0;width:760px;background:#fff;padding:20px;font-family:sans-serif";
+  el.innerHTML=printHTML();document.body.appendChild(el);
+  try{
+    const {jsPDF}=window.jspdf;
+    const doc=new jsPDF("p","mm","a4");
+    await doc.html(el,{x:10,y:10,width:190,windowWidth:760,html2canvas:{scale:0.55}});
+    return doc.output("blob");
+  }finally{el.remove()}
+}
+async function savePDF(){
+  try{download(await makePDFBlob(),month+"-재고관리표.pdf")}
+  catch(e){$("printView").innerHTML=printHTML();window.print()}
+}
+async function emailPDF(){
+  const name=month+"-재고관리표.pdf";
+  try{
+    const file=new File([await makePDFBlob()],name,{type:"application/pdf"});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      await navigator.share({files:[file],title:name,text:month+" 재고관리표입니다."});return;
+    }
+    download(file,name);
+    location.href="mailto:?subject="+encodeURIComponent(name)+"&body="+encodeURIComponent(month+" 재고관리표 PDF를 첨부해 주세요.");
+  }catch(e){if(e.name!=="AbortError")alert("PDF 만들기에 실패했습니다. PDF 저장 후 메일에 첨부해 주세요.")}
+}
+render();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
